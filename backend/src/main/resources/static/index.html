@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Disease risk check</title>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/css/bootstrap.min.css" rel="stylesheet">
+<style>body{background:#f3f7f8}header{background:#0b4f5c;color:#fff}.panel{background:#fff;border:1px solid #d5e3e6;border-radius:8px;padding:1.25rem;margin-bottom:1rem}
+.btn-primary{--bs-btn-bg:#0b6b78;--bs-btn-border-color:#0b6b78;--bs-btn-hover-bg:#0b4f5c}</style></head><body>
+<header class="py-3"><div class="container d-flex justify-content-between"><h1 class="h4 m-0">Disease risk check</h1><button id="out" class="btn btn-sm btn-light d-none">Log out</button></div></header>
+<main class="container py-3">
+<p class="small text-secondary">Academic demonstration only. This is not a diagnosis. Consult a doctor about your health.</p>
+<div id="msg" class="alert alert-danger d-none" role="alert"></div>
+<form id="auth" class="panel mx-auto" style="max-width:24rem">
+ <input name="fullName" class="form-control mb-2" placeholder="Full name (new accounts)">
+ <input name="email" type="email" class="form-control mb-2" placeholder="Email" required>
+ <input name="password" type="password" minlength="8" class="form-control mb-3" placeholder="Password (8+ characters)" required>
+ <button class="btn btn-primary" value="login">Log in</button> <button class="btn btn-outline-secondary" value="register">Create account</button></form>
+<div id="app" class="d-none">
+ <form id="profile" class="panel row g-2 mx-0"><h2 class="h5">Your profile</h2>
+  <div class="col-md-5"><input name="fullName" class="form-control" placeholder="Full name" required></div>
+  <div class="col-md-2"><input name="age" type="number" min="1" max="120" class="form-control" placeholder="Age"></div>
+  <div class="col-md-3"><input name="gender" class="form-control" placeholder="Gender"></div>
+  <div class="col-md-2"><button class="btn btn-outline-secondary w-100">Save profile</button></div></form>
+ <form id="predict" class="panel"><h2 class="h5">New assessment</h2><select id="disease" class="form-select mb-3"><option value="heart">Heart disease</option><option value="diabetes">Diabetes</option></select>
+  <div id="fields" class="row g-2"></div><button class="btn btn-primary mt-3">Check risk</button><div id="result" class="mt-3" aria-live="polite"></div></form>
+ <div class="panel"><h2 class="h5">History</h2><canvas id="chart" height="80"></canvas><div class="table-responsive"><table class="table"><thead><tr><th>Date</th><th>Disease</th><th>Probability</th><th>Risk</th><th>Inputs</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+ <div id="admin" class="panel d-none"></div>
+</div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const F={heart:[['age','Age (years)'],['sex','Sex','0:Female,1:Male'],['cp','Chest pain','1:Typical angina,2:Atypical angina,3:Non-anginal,4:Asymptomatic'],['trestbps','Resting BP (mm Hg)'],['chol','Cholesterol (mg/dl)'],['fbs','Fasting sugar over 120','0:No,1:Yes'],['restecg','Resting ECG','0:Normal,1:ST-T abnormality,2:LV hypertrophy'],['thalach','Max heart rate'],['exang','Exercise angina','0:No,1:Yes'],['oldpeak','ST depression'],['slope','ST slope','1:Up,2:Flat,3:Down'],['ca','Major vessels (0-3)'],['thal','Thalassemia','3:Normal,6:Fixed defect,7:Reversible defect']],
+diabetes:[['Pregnancies','Pregnancies'],['Glucose','Glucose (2-hour test, mg/dl)'],['BloodPressure','Diastolic BP (mm Hg)'],['SkinThickness','Skin fold (mm, 0 if unknown)'],['Insulin','Insulin (mu U/ml, 0 if unknown)'],['BMI','BMI'],['DiabetesPedigreeFunction','Diabetes pedigree score'],['Age','Age (years)']]};
+let chart;
+const fail=e=>{$('msg').textContent=e.message;$('msg').classList.remove('d-none')};
+async function api(path,method='GET',body){
+ const t=sessionStorage.getItem('token'),h={'Content-Type':'application/json'};if(t)h.Authorization='Bearer '+t;
+ const r=await fetch('/api'+path,{method,headers:h,body:body&&JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));
+ if(r.status===401&&t){logout();throw Error('Session expired. Log in again.')}
+ if(!r.ok)throw Error(d.error&&!d.status?d.error:{401:'Wrong email or password.',409:'That email already has an account.'}[r.status]||'Request failed. Check your entries.');
+ $('msg').classList.add('d-none');return d}
+function fields(){$('result').textContent='';$('fields').innerHTML=F[$('disease').value].map(([n,l,o])=>`<label class="col-6 col-md-3 small">${l}`+(o?`<select name="${n}" class="form-select">${o.split(',').map(x=>{const[v,s]=x.split(':');return`<option value="${v}">${s}</option>`}).join('')}</select>`:`<input name="${n}" type="number" step="any" min="0" class="form-control" required>`)+'</label>').join('')}
+async function history(){
+ const h=await api('/history');$('rows').textContent='';
+ for(const p of h){const tr=$('rows').insertRow();for(const v of[new Date(p.createdAt).toLocaleString(),p.disease,(p.probability*100).toFixed(1)+'%',p.riskCategory,p.inputs])tr.insertCell().textContent=v}
+ chart?.destroy();const a=[...h].reverse();
+ chart=new Chart($('chart'),{type:'line',data:{labels:a.map(p=>new Date(p.createdAt).toLocaleDateString()),datasets:['heart','diabetes'].map(d=>({label:d+' probability %',data:a.map(p=>p.disease===d?p.probability*100:null),spanGaps:true}))},options:{scales:{y:{min:0,max:100}}}})}
+async function start(role){
+ $('auth').classList.add('d-none');$('app').classList.remove('d-none');$('out').classList.remove('d-none');
+ const u=await api('/profile');for(const k of['fullName','age','gender'])$('profile').elements[k].value=u[k]??'';
+ await history();
+ if(role==='ADMIN'){const s=await api('/admin/stats');$('admin').textContent=`Users: ${s.users}. Predictions: ${s.predictions} (heart ${s.heart}, diabetes ${s.diabetes}).`;$('admin').classList.remove('d-none')}}
+function logout(){sessionStorage.clear();location.reload()}
+const data=f=>Object.fromEntries(new FormData(f));
+$('out').onclick=logout;$('disease').onchange=fields;fields();
+$('auth').onsubmit=async e=>{e.preventDefault();try{const d=await api('/auth/'+e.submitter.value,'POST',data(e.target));sessionStorage.setItem('token',d.token);sessionStorage.setItem('role',d.role);await start(d.role)}catch(x){fail(x)}};
+$('profile').onsubmit=async e=>{e.preventDefault();try{const d=data(e.target);d.age=d.age||null;await api('/profile','PUT',d)}catch(x){fail(x)}};
+$('predict').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$('result').textContent='Checking…';
+ try{const d=Object.fromEntries(Object.entries(data(e.target)).map(([k,v])=>[k,Number(v)]));const p=await api('/predict/'+$('disease').value,'POST',d);
+ $('result').className='mt-3 alert alert-'+{Low:'success',Moderate:'warning',High:'danger'}[p.riskCategory];$('result').textContent=`${p.riskCategory} risk. Model probability ${(p.probability*100).toFixed(1)}% (${p.modelUsed}).`;await history()}
+ catch(x){$('result').textContent='';fail(x)}finally{b.disabled=false}};
+if(sessionStorage.getItem('token'))start(sessionStorage.getItem('role')).catch(fail);
+</script></body></html>
