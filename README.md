@@ -564,10 +564,10 @@ diseases, or determine treatment.
 
 **Jay Pratap Singh**
 
-B.Tech -- Computer Science and Engineering\
+B.Tech -- Computer Science and Engineering
 Amity University
 
-GitHub: [Your GitHub Profile](https://github.com/YOUR-USERNAME)
+GitHub: [https://github.com/jaypra649]
 
 ------------------------------------------------------------------------
 
